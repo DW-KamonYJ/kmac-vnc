@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Login-window agent for KMacVNC (same role as RealVNC's com.realvnc.vncserver.prelogin).
+  launchd starts it (as root) while the LoginWindow session is up and stops it when a user logs in.
+  It captures the login screen and injects input for the KMacVNC daemon
+  (com.hkai.kmacvnc.daemon), which owns the port and the viewer connections — so viewers stay
+  connected when the logged-in user's menu-bar app takes over as the agent.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.hkai.kmacvnc.prelogin</string>
+
+    <key>LimitLoadToSessionType</key>
+    <string>LoginWindow</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Applications/KMacVNC.app/Contents/MacOS/KMacVNC</string>
+        <string>--headless</string>
+        <string>--agent</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/KMacVNC-prelogin.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/KMacVNC-prelogin.log</string>
+</dict>
+</plist>

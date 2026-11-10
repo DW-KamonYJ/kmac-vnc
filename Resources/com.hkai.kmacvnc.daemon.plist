@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  KMacVNC system service (root LaunchDaemon) — same role as RealVNC's com.realvnc.vncserver.
+  Owns the VNC port, authentication and every viewer connection, and relays them to whichever
+  session agent is active: the login-window agent (com.hkai.kmacvnc.prelogin) or the menu-bar
+  app in the logged-in session. Viewers stay connected across login/logout.
+
+  Installed by Scripts/install-prelogin.sh, which fills in __PORT__ and __EXTRA_ARGS__.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.hkai.kmacvnc.daemon</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Applications/KMacVNC.app/Contents/MacOS/KMacVNC</string>
+        <string>--daemon</string>
+        <string>--port</string>
+        <string>__PORT__</string>
+        <string>--password-file</string>
+        <string>/Library/Application Support/KMacVNC/password</string>
+__EXTRA_ARGS__    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/KMacVNC-daemon.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/KMacVNC-daemon.log</string>
+</dict>
+</plist>
