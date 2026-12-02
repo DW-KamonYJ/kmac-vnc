@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private var controller: VNCServerController!
     private var prefsWindow: PreferencesWindowController?
+    private var fileTransfer: FileTransferServer?
     /// Set when the user clicks Start, so a failure gets a visible alert instead of just an icon change.
     private var reportNextFailure = false
 
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Right after login the pre-login agent may still hold the port for a moment.
             controller.start(retryWhileBusy: 15)
         }
+        fileTransfer = FileTransferServer.start(for: config)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -90,11 +92,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefs.target = self
         menu.addItem(prefs)
 
+        if let ft = fileTransfer {
+            let ip = PrimaryIP.address() ?? "localhost"
+            let url = NSMenuItem(title: "File Transfer — http://\(ip):\(ft.port)", action: #selector(openTransferPage), keyEquivalent: "")
+            url.target = self; menu.addItem(url)
+            let folder = NSMenuItem(title: "Open Transfer Folder", action: #selector(openTransferFolder), keyEquivalent: "")
+            folder.target = self; menu.addItem(folder)
+        }
+
         menu.addItem(.separator())
         if !Permissions.hasScreenRecording {
             let i = NSMenuItem(title: "Grant Screen Recording…", action: #selector(grantScreen), keyEquivalent: "")
             i.target = self; menu.addItem(i)
         }
+        let sleep = NSMenuItem(title: "Allow Mac to Sleep", action: #selector(toggleAllowSleep), keyEquivalent: "")
+        sleep.target = self
+        sleep.state = controller.allowSleep ? .on : .off
+        sleep.toolTip = "Off: the Mac stays awake so remote viewers can always connect (the display still sleeps)."
+        menu.addItem(sleep)
+
         if !controller.currentConfig.viewOnly && !Permissions.hasAccessibility {
             let i = NSMenuItem(title: "Grant Accessibility (input)…", action: #selector(grantAX), keyEquivalent: "")
             i.target = self; menu.addItem(i)
@@ -174,9 +190,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 onSave: { [weak self] newConfig in
                     newConfig.save()
                     self?.controller.updateConfig(newConfig)
+                    self?.fileTransfer?.stop()
+                    self?.fileTransfer = FileTransferServer.start(for: newConfig)
                 })
         }
         prefsWindow?.showAndFocus()
+    }
+
+    @objc private func toggleAllowSleep() { controller.setAllowSleep(!controller.allowSleep) }
+
+    @objc private func openTransferPage() {
+        guard let ft = fileTransfer, let u = URL(string: "http://localhost:\(ft.port)/") else { return }
+        NSWorkspace.shared.open(u)
+    }
+
+    @objc private func openTransferFolder() {
+        guard let ft = fileTransfer else { return }
+        NSWorkspace.shared.open(ft.folder)
     }
 
     @objc private func about() {

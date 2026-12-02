@@ -2,7 +2,8 @@
 # Install KMacVNC as a system service, like RealVNC:
 #   * com.hkai.kmacvnc.daemon   (LaunchDaemon, root) — owns the VNC port + viewer connections
 #   * com.hkai.kmacvnc.prelogin (LaunchAgent, LoginWindow) — captures/injects at the login window
-#   * the menu-bar app (Login Item) — captures/injects in your session once you log in
+#   * com.hkai.kmacvnc.session  (LaunchAgent, Aqua) — opens the menu-bar app at login; it
+#     captures/injects in your session
 # Viewers connect to the daemon, so they stay connected across login/logout.
 # Run as your normal user; it uses sudo for the system parts.
 #
@@ -26,13 +27,16 @@ LABEL=com.hkai.kmacvnc.prelogin
 PLIST=/Library/LaunchAgents/$LABEL.plist
 DLABEL=com.hkai.kmacvnc.daemon
 DPLIST=/Library/LaunchDaemons/$DLABEL.plist
+SLABEL=com.hkai.kmacvnc.session
+SPLIST=/Library/LaunchAgents/$SLABEL.plist
 SUPPORT="/Library/Application Support/KMacVNC"
 APP=/Applications/KMacVNC.app
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     sudo launchctl bootout loginwindow/"$LABEL" 2>/dev/null || true
     sudo launchctl bootout system/"$DLABEL" 2>/dev/null || true
-    sudo rm -f "$PLIST" "$DPLIST"
+    launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
+    sudo rm -f "$PLIST" "$DPLIST" "$SPLIST"
     sudo rm -rf "$SUPPORT"
     echo "KMacVNC system service removed. Relaunch the menu-bar app to serve standalone again."
     exit 0
@@ -87,21 +91,23 @@ for old in "system/$LEGACY.daemon:/Library/LaunchDaemons/$LEGACY.daemon.plist" \
 done
 sudo rm -f "/var/run/$LEGACY.sock"
 
-echo "==> installing $DPLIST (port $PORT) and $PLIST"
+echo "==> installing $DPLIST (port $PORT), $PLIST and $SPLIST"
 render Resources/$DLABEL.plist "$DPLIST"
 render Resources/$LABEL.plist "$PLIST"
+render Resources/$SLABEL.plist "$SPLIST"
 
 # The menu-bar app may be serving the port standalone right now: stop it, start the daemon, then
-# relaunch the app — it detects the daemon and becomes this session's agent.
+# relaunch the app through its session agent — it detects the daemon and becomes this session's agent.
+launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
 pkill -x KMacVNC 2>/dev/null || true
 sleep 1
 sudo launchctl bootout system/"$DLABEL" 2>/dev/null || true
 sudo launchctl bootstrap system "$DPLIST"
 sleep 1
-open "$APP"
+launchctl bootstrap "gui/$(id -u)" "$SPLIST" || open "$APP"
 
 echo
 echo "Installed. The daemon now owns port $PORT (log: /Library/Logs/KMacVNC-daemon.log)."
 echo "Login-window agent log: /Library/Logs/KMacVNC-prelogin.log"
-echo "Keep KMacVNC in Login Items: after login it becomes the agent for your session, and"
-echo "connected viewers stay connected through the switch."
+echo "The menu-bar app now opens by itself at login (launchd agent $SLABEL) and becomes the"
+echo "agent for your session. Remove KMacVNC from Login Items if you added it there."

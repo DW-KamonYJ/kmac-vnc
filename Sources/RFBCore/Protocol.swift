@@ -76,11 +76,13 @@ public final class RFBSession {
     private var supportsExtClipboard = false
     private var clientClipTextLimit = ExtendedClipboard.maxText
     private var supportsContinuous = false
+    private var jpegLevel: Int?        // Tight + a quality pseudo-encoding (-32 … -23): stream as JPEG
 
     // Encoders (per-connection because ZRLE keeps a zlib stream)
     private let raw = RawEncoder()
     private let hextile = HextileEncoder()
     private lazy var zrle = ZRLEEncoder()
+    private let tight = TightJPEGEncoder()
 
     // Update bookkeeping
     private let stateLock = NSLock()
@@ -282,9 +284,11 @@ public final class RFBSession {
         let cu = encs.contains(RFBEncoding.continuousUpdates)
         if cu && !supportsContinuous { pendingEndContinuous = true } // EndOfContinuousUpdates announces support
         supportsContinuous = cu
+        let level = encs.first { (-32 ... -23).contains($0) }.map { Int($0 + 32) }
+        jpegLevel = encs.contains(RFBEncoding.tight) ? level : nil
         stateLock.unlock()
         if extClip || cu { wake.signal() }
-        RFBLog.info("[\(peer)] encodings: zrle=\(supportsZRLE) hextile=\(supportsHextile) copyrect=\(supportsCopyRect) cursor=\(supportsCursor) desktopSize=\(supportsDesktopSize)")
+        RFBLog.info("[\(peer)] encodings: zrle=\(supportsZRLE) hextile=\(supportsHextile) copyrect=\(supportsCopyRect) cursor=\(supportsCursor) desktopSize=\(supportsDesktopSize) jpeg=\(jpegLevel.map(String.init) ?? "off")")
         stateLock.lock(); let latest = latestCursor; stateLock.unlock()
         if supportsCursor, let c = latest { setCursor(c) }
         delegate?.rfbDidChangeEncodings(self)
@@ -434,10 +438,11 @@ public final class RFBSession {
         let size = (fb.width, fb.height)
         let tr = translator
         let useZRLE = supportsZRLE, useHextile = supportsHextile
+        let jpeg = TightJPEGEncoder.supports(tr.format) ? jpegLevel : nil
         stateLock.unlock()
 
         try sendUpdate(resizeTo: resize ? size : nil, cursor: cursor, rects: rects,
-                       tr: tr, zrle: useZRLE, hextile: useHextile)
+                       tr: tr, jpeg: jpeg, zrle: useZRLE, hextile: useHextile)
     }
 
     private func subtractRequested(_ clip: RFBRect) -> [RFBRect] {
@@ -452,7 +457,7 @@ public final class RFBSession {
     /// The rectangle count is written last, from what was actually encoded, so a rectangle that
     /// had to be skipped (framebuffer resized mid-update) can never desynchronise the client.
     private func sendUpdate(resizeTo size: (Int, Int)?, cursor: RFBCursor?, rects: [RFBRect],
-                            tr: PixelTranslator, zrle useZRLE: Bool, hextile useHextile: Bool) throws {
+                            tr: PixelTranslator, jpeg: Int?, zrle useZRLE: Bool, hextile useHextile: Bool) throws {
         var w = ByteWriter(capacity: 64 * 1024)
         w.u8(ServerMsg.framebufferUpdate); w.pad(1); w.u16(0)   // count patched below
         var payload = w.bytes
@@ -471,7 +476,11 @@ public final class RFBSession {
             let px = fb.snapshot(r)
             guard px.count == r.width * r.height else { continue }
             var head = ByteWriter()
-            if useZRLE {
+            if let level = jpeg {
+                head.rectHeader(r, encoding: RFBEncoding.tight)
+                payload.append(contentsOf: head.bytes)
+                try tight.encode(r, px, level: level, into: &payload)
+            } else if useZRLE {
                 head.rectHeader(r, encoding: RFBEncoding.zrle)
                 payload.append(contentsOf: head.bytes)
                 try zrle.encode(r, px, tr, into: &payload)

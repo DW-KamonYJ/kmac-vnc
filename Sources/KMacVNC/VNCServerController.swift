@@ -49,6 +49,16 @@ final class VNCServerController: RFBServerDelegate {
     private var reportedNative: (Int, Int) = (0, 0)
     private var waitingForDaemon = false
     private static var askedForPermissions = false
+
+    /// "Allow Mac to Sleep" menu setting. With the daemon it is forwarded there (it holds the power
+    /// assertion); standalone, this process holds it while serving.
+    var allowSleep: Bool { UserDefaults.standard.bool(forKey: "allowSleep") }
+
+    func setAllowSleep(_ allow: Bool) {
+        UserDefaults.standard.set(allow, forKey: "allowSleep")
+        if isAgent { link?.send(.allowSleep, [allow ? 1 : 0]) }
+        else if rfbServer != nil { SleepGuard.preventIdleSleep(!allow) }
+    }
     private var displayWatchInstalled = false
 
     var clientCount: Int { isAgent ? agentClients : (rfbServer?.clientCount ?? 0) }
@@ -182,6 +192,7 @@ final class VNCServerController: RFBServerDelegate {
                 self.startClipboard()
                 self.startCursorTracking()
                 self.applyCursorVisibility()
+                SleepGuard.preventIdleSleep(!self.allowSleep)   // standalone: we hold the assertion
                 self.state = .running
             }
         }
@@ -227,6 +238,7 @@ final class VNCServerController: RFBServerDelegate {
         if let l = link { link = nil; l.close() }
         isAgent = false
         stopCapture()
+        if rfbServer != nil { SleepGuard.preventIdleSleep(false) }
         rfbServer?.stop(); rfbServer = nil
         if case .failed = state {} else { state = .stopped }
     }
@@ -253,6 +265,7 @@ final class VNCServerController: RFBServerDelegate {
         w.u8(preLogin ? AgentWire.Kind.loginWindow.rawValue : AgentWire.Kind.user.rawValue)
         w.u16(Int(b.width)); w.u16(Int(b.height))
         ch.send(.hello, w.bytes)
+        if !preLogin { ch.send(.allowSleep, [allowSleep ? 1 : 0]) }
         reportedNative = (Int(b.width), Int(b.height))
         installDisplayWatch()
         RFBLog.info("agent: connected to daemon as \(preLogin ? "login-window" : "user") agent")

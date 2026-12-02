@@ -22,6 +22,9 @@ final class VNCDaemon: RFBServerDelegate {
     private let framebuffer = Framebuffer(width: 1024, height: 768)
     private var server: RFBServer!
     private var listenFD: Int32 = -1
+    /// Present = the user chose "Allow Mac to Sleep". A root-owned file so the choice also holds
+    /// at the login window after a reboot, before any user agent has connected.
+    static let allowSleepFlag = "/Library/Application Support/KMacVNC/allow-sleep"
 
     private let lock = NSLock()
     private var agents: [ObjectIdentifier: Agent] = [:]
@@ -42,6 +45,7 @@ final class VNCDaemon: RFBServerDelegate {
         s.delegate = self
         try s.start()
         server = s
+        SleepGuard.preventIdleSleep(!FileManager.default.fileExists(atPath: Self.allowSleepFlag))
         RFBLog.info("daemon: VNC on port \(config.port), agents via \(socketPath)")
     }
 
@@ -144,6 +148,14 @@ final class VNCDaemon: RFBServerDelegate {
             lock.lock(); agent.nativeW = w; agent.nativeH = h; let act = active === agent; lock.unlock()
             RFBLog.info("daemon: agent (uid \(agent.uid)) display is now \(w)x\(h)")
             if act { activate(agent) }
+
+        case .allowSleep:
+            // Only the logged-in user's agent speaks for the user's power preference.
+            guard agent.kind == .user, let v = r.u8() else { return }
+            let allow = v != 0
+            if allow { FileManager.default.createFile(atPath: Self.allowSleepFlag, contents: nil) }
+            else { try? FileManager.default.removeItem(atPath: Self.allowSleepFlag) }
+            SleepGuard.preventIdleSleep(!allow)
 
         case .clip:
             guard isActive(agent), let text = String(bytes: r.rest(), encoding: .utf8) else { return }

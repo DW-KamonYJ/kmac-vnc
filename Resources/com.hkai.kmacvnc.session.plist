@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Session agent for KMacVNC: launchd opens the menu-bar app in every user's GUI session at login,
+  where it becomes the capture/input agent for the KMacVNC daemon. Used instead of a Login Item,
+  which silently stops working when the app is deleted and re-copied during an update.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.hkai.kmacvnc.session</string>
+
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Applications/KMacVNC.app/Contents/MacOS/KMacVNC</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <!-- Restart after a crash, but stay closed when the user quits from the menu. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

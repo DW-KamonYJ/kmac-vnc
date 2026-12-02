@@ -81,9 +81,11 @@ if args.contains("--daemon") {
         }
     }
     controller.start(retryWhileBusy: 20)
+    // Standalone CLI server gets browser file transfer too (session agents leave it to the menu-bar app).
+    let fileTransfer = agent ? nil : FileTransferServer.start(for: config)
     signal(SIGTERM) { _ in exit(0) }
     signal(SIGINT) { _ in exit(0) }
-    app.run()
+    withExtendedLifetime(fileTransfer) { app.run() }
 } else {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)   // LSUIElement — no Dock icon

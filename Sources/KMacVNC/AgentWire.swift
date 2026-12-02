@@ -24,6 +24,7 @@ enum AgentWire {
         case cursor = 3       // u16 w,h,hotX,hotY + w*h*4 pixels + w*h mask
         case clip = 4         // UTF-8 text
         case nativeSize = 5   // u16 w, u16 h — the display mode changed
+        case allowSleep = 6   // u8: 1 = let the Mac idle-sleep (user's menu setting)
         // daemon → agent
         case activate = 10    // u16 targetW, u16 targetH — start capturing at this size
         case deactivate = 11

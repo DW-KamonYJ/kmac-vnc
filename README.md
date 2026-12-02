@@ -25,10 +25,20 @@ Sources/
   KMacVNC/          macOS app (ScreenCaptureKit, CGEvent, AppKit menu bar)   [macOS only]
   vnc-testserver/   headless synthetic-framebuffer server for testing on any OS
 Tests/RFBCoreTests/ unit tests (DES KAT, geometry, encoder round-trips)
-Resources/          Info.plist, LaunchAgent plist
-Scripts/            build-app.sh, install-launchagent.sh
+Resources/          Info.plist, launchd plists (daemon, login-window agent, session agent)
+Scripts/            install.sh, build-app.sh, install-prelogin.sh, test-file-transfer.sh
 docs/ANALYSIS.md    reverse-engineering notes on vncserver_service
 ```
+
+## Install (one command)
+
+```bash
+./Scripts/install.sh            # build → /Applications → start daemon + login-window agent + session agent
+./Scripts/install.sh --uninstall
+```
+
+The menu-bar item **Allow Mac to Sleep** (off by default) lets the Mac idle-sleep; while it is off
+the daemon keeps the Mac awake so viewers can always connect (the display still sleeps).
 
 ## Build & run (macOS 13+)
 
@@ -50,12 +60,7 @@ macOS's built-in Screen Sharing works too (it speaks RFB).
 
 ### Auto-start on login
 
-```bash
-./Scripts/install-launchagent.sh       # loads ~/Library/LaunchAgents/com.hkai.kmacvnc.plist
-```
-
-It must be a **LaunchAgent** (GUI session), not a system daemon: screen capture and input
-injection only work inside the logged-in user's Aqua session.
+`./Scripts/install.sh` installs everything that starts by itself (see **Install** above).
 
 ### Access at the login window (before anyone logs in)
 
@@ -66,7 +71,7 @@ cp -R build/KMacVNC.app /Applications/     # the agent runs this exact (signed) 
 
 Like RealVNC's `com.realvnc.vncserver.prelogin`, this LaunchAgent runs as root in the
 **LoginWindow** session, captures with CGDisplayStream and reads the password from a root-only file.
-launchd stops it when a user logs in, and the menu-bar app (Login Item) takes over the same port.
+launchd stops it when a user logs in, and the menu-bar app (opened at login by the `com.hkai.kmacvnc.session` launchd agent) takes over the same port.
 Log: `/Library/Logs/KMacVNC-prelogin.log`. Remove with `--uninstall`.
 
 With FileVault on, a cold boot stops at the FileVault unlock screen before macOS is running — no VNC

@@ -85,11 +85,11 @@ public func firstAvailablePort(from start: Int, localhostOnly: Bool, limit: Int 
 }
 
 /// Blocking TCP listener.
-final class TCPListener {
+public final class TCPListener {
     let fd: Int32
     let port: Int
 
-    init(port: Int, localhostOnly: Bool) throws {
+    public init(port: Int, localhostOnly: Bool) throws {
         // Localhost-only → IPv4 127.0.0.1 (what VNC viewers and `ssh -L` use);
         // otherwise a dual-stack IPv6 socket that also accepts IPv4 clients.
         let sock = socket(localhostOnly ? AF_INET : AF_INET6, sysSocketStream, 0)
@@ -129,7 +129,7 @@ final class TCPListener {
     }
 
     /// Blocks until a client connects. Returns nil once the listener is closed.
-    func accept() -> TCPConnection? {
+    public func accept() -> TCPConnection? {
         var storage = sockaddr_storage()
         var len = socklen_t(MemoryLayout<sockaddr_storage>.size)
         let cfd = withUnsafeMutablePointer(to: &storage) {
@@ -139,16 +139,16 @@ final class TCPListener {
         return TCPConnection(fd: cfd, peer: Glue.describe(&storage))
     }
 
-    func close() {
+    public func close() {
         shutdown(fd, Int32(SHUT_RDWR))
         Glue.close(fd)
     }
 }
 
 /// Blocking, buffered TCP stream. Reads happen on one thread; writes are serialised by a lock.
-final class TCPConnection {
+public final class TCPConnection {
     let fd: Int32
-    let peer: String
+    public let peer: String
     private var rbuf = [UInt8](repeating: 0, count: 65536)
     private var rstart = 0, rend = 0
     private let wlock = NSLock()
@@ -166,7 +166,7 @@ final class TCPConnection {
         setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    func readExact(_ n: Int) throws -> [UInt8] {
+    public func readExact(_ n: Int) throws -> [UInt8] {
         var out = [UInt8]()
         out.reserveCapacity(n)
         while out.count < n {
@@ -186,9 +186,9 @@ final class TCPConnection {
         return out
     }
 
-    func readU8() throws -> UInt8 { try readExact(1)[0] }
+    public func readU8() throws -> UInt8 { try readExact(1)[0] }
 
-    func write(_ bytes: [UInt8]) throws {
+    public func write(_ bytes: [UInt8]) throws {
         wlock.lock(); defer { wlock.unlock() }
         var off = 0
         try bytes.withUnsafeBytes { buf in
@@ -203,7 +203,7 @@ final class TCPConnection {
         }
     }
 
-    func close() {
+    public func close() {
         wlock.lock(); defer { wlock.unlock() }
         guard !closed else { return }
         closed = true
