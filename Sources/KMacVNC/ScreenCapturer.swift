@@ -14,7 +14,12 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, FrameSou
     /// Called when the capture size changes (framebuffer already resized).
     var onResize: (() -> Void)?
 
-    private let display: SCDisplay
+    private var display: SCDisplay
+    private var fps = 30
+    private var stopped = false
+    private static var simulatedStop = false
+    /// Next frame goes out whole (after a restart, the viewer's picture may be stale anywhere).
+    private var needFullFrame = true
     private var stream: SCStream?
     private let queue = DispatchQueue(label: "com.hkai.kmacvnc.capture")
     private(set) var pixelWidth: Int
@@ -59,6 +64,9 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, FrameSou
     /// ScreenCaptureKit callback, and blocking that thread waiting for `startCapture`'s
     /// completion deadlocks (the completion is delivered on the same machinery).
     func start(fps: Int = 30, completion: @escaping (Error?) -> Void) {
+        self.fps = fps
+        stopped = false
+        needFullFrame = true
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let config = SCStreamConfiguration()
         // Capture at the display's backing-pixel resolution.
@@ -88,6 +96,14 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, FrameSou
             guard let self = self else { return }
             if let err = err { completion(err); return }
             RFBLog.info("capture started \(self.pixelWidth)x\(self.pixelHeight) @ \(fps)fps")
+            // Test hook: simulate the system ending the stream once (see test-capture-restart.sh).
+            if ProcessInfo.processInfo.environment["KMACVNC_TEST_SYSTEM_STOP"] != nil, !Self.simulatedStop {
+                Self.simulatedStop = true
+                self.queue.asyncAfter(deadline: .now() + 3) {
+                    s.stopCapture { _ in }
+                    self.stream(s, didStopWithError: SocketError(plain: "simulated system stop"))
+                }
+            }
             self.armWatchdog()
             completion(nil)
         }
@@ -117,6 +133,7 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, FrameSou
     }
 
     func stop() {
+        stopped = true
         stream?.stopCapture { _ in }
         stream = nil
     }
@@ -162,6 +179,9 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, FrameSou
         let rects: [RFBRect]
         if let d = dirtyRects, d.isEmpty {
             return   // idle / non-complete frame: nothing changed
+        } else if needFullFrame {
+            needFullFrame = false
+            rects = [RFBRect(x: 0, y: 0, width: w, height: h)]
         } else if let d = dirtyRects, !scaled {
             rects = d.map { RFBRect(x: Int($0.origin.x), y: Int($0.origin.y),
                                     width: Int($0.width), height: Int($0.height)) }
@@ -172,8 +192,38 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, FrameSou
         onFrame?(rects)
     }
 
+    /// The system can end our stream from outside — e.g. when a macOS Screen Sharing session to
+    /// this Mac disconnects — which would freeze viewers on the last frame. Rebuild it.
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        RFBLog.error("capture stopped: \(error)")
+        RFBLog.error("capture stopped by the system: \(error) — restarting")
+        queue.async {
+            guard self.stream === stream, !self.stopped else { return }
+            self.stream = nil
+            self.restart(attempt: 1)
+        }
+    }
+
+    private func restart(attempt: Int) {
+        queue.asyncAfter(deadline: .now() + .seconds(min(attempt, 10))) { [weak self] in
+            guard let self = self, !self.stopped else { return }
+            let id = self.display.displayID
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
+                self.queue.async {
+                    guard !self.stopped else { return }
+                    if let d = content?.displays.first(where: { $0.displayID == id }) ?? content?.displays.first {
+                        self.display = d
+                    }
+                    self.start(fps: self.fps) { err in
+                        if let err = err {
+                            RFBLog.warn("capture restart attempt \(attempt) failed: \(err)")
+                            self.restart(attempt: attempt + 1)
+                        } else {
+                            RFBLog.info("capture restarted after system stop")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Pulls the changed-rect list out of the sample buffer attachments (status + SCStreamFrameInfo).
