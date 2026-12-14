@@ -203,3 +203,16 @@ final class TightJPEGTests: XCTestCase {
     }
 }
 #endif
+
+final class PlainCutTextTests: XCTestCase {
+    func testLatin1StaysLatin1() {
+        XCTAssertEqual(ExtendedClipboard.plainBytes("café"), [0x63, 0x61, 0x66, 0xE9])
+        XCTAssertEqual(ExtendedClipboard.plainText([0x63, 0x61, 0x66, 0xE9]), "café")
+    }
+    func testChineseRoundTripsAsUTF8() {
+        let s = "中文复制 test"
+        XCTAssertEqual(ExtendedClipboard.plainBytes(s), Array(s.utf8))
+        XCTAssertEqual(ExtendedClipboard.plainText(Array(s.utf8)), s)
+        XCTAssertFalse(ExtendedClipboard.plainText(Array(s.utf8)).contains("?"))
+    }
+}

@@ -25,6 +25,10 @@ final class VNCDaemon: RFBServerDelegate {
     /// Present = the user chose "Allow Mac to Sleep". A root-owned file so the choice also holds
     /// at the login window after a reboot, before any user agent has connected.
     static let allowSleepFlag = "/Library/Application Support/KMacVNC/allow-sleep"
+    /// Port chosen in the user's Preferences; overrides the plist's --port so it survives reboots
+    /// and applies at the login window too.
+    static let portFile = "/Library/Application Support/KMacVNC/port"
+    private var port: Int
 
     private let lock = NSLock()
     private var agents: [ObjectIdentifier: Agent] = [:]
@@ -36,17 +40,20 @@ final class VNCDaemon: RFBServerDelegate {
     init(config: ServerConfig, socketPath: String) {
         self.config = config
         self.socketPath = socketPath
+        self.port = (try? String(contentsOfFile: Self.portFile, encoding: .utf8))
+            .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .flatMap { (1024...65535).contains($0) ? $0 : nil } ?? config.port
     }
 
     func start() throws {
         try listenForAgents()
         let s = RFBServer(framebuffer: framebuffer, config: config.rfbConfig,
-                          port: config.port, localhostOnly: config.localhostOnly)
+                          port: port, localhostOnly: config.localhostOnly)
         s.delegate = self
         try s.start()
         server = s
         SleepGuard.preventIdleSleep(!FileManager.default.fileExists(atPath: Self.allowSleepFlag))
-        RFBLog.info("daemon: VNC on port \(config.port), agents via \(socketPath)")
+        RFBLog.info("daemon: VNC on port \(port), agents via \(socketPath)")
     }
 
     // MARK: Agent socket
@@ -157,6 +164,11 @@ final class VNCDaemon: RFBServerDelegate {
             else { try? FileManager.default.removeItem(atPath: Self.allowSleepFlag) }
             SleepGuard.preventIdleSleep(!allow)
 
+        case .port:
+            // Only the logged-in user's agent speaks for the user's Preferences.
+            guard agent.kind == .user, let p = r.u16() else { return }
+            changePort(to: p)
+
         case .clip:
             guard isActive(agent), let text = String(bytes: r.rest(), encoding: .utf8) else { return }
             server.sendServerCutText(text)
@@ -164,6 +176,26 @@ final class VNCDaemon: RFBServerDelegate {
         default:
             break
         }
+    }
+
+    /// Binds the new port before letting go of the old one, so a bad choice (taken, invalid)
+    /// leaves the service running where it was. Viewers on the old port are disconnected.
+    private func changePort(to p: Int) {
+        guard p != port else { return }
+        guard (1024...65535).contains(p) else {
+            RFBLog.warn("daemon: refusing port \(p) — use 1024–65535"); return
+        }
+        let s = RFBServer(framebuffer: framebuffer, config: config.rfbConfig, port: p, localhostOnly: config.localhostOnly)
+        s.delegate = self
+        do { try s.start() } catch {
+            RFBLog.error("daemon: cannot move to port \(p): \(error) — staying on \(port)"); return
+        }
+        let old = server
+        server = s
+        old?.stop()
+        RFBLog.info("daemon: moved from port \(port) to \(p)")
+        port = p
+        try? "\(p)\n".write(toFile: Self.portFile, atomically: true, encoding: .utf8)
     }
 
     private func isActive(_ a: Agent) -> Bool {

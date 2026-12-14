@@ -10,6 +10,22 @@ enum ExtendedClipboard {
     static let notify: UInt32 = 1 << 27, provide: UInt32 = 1 << 28
     static let maxText = 1 << 20
 
+    /// Plain cut text for viewers without Extended Clipboard. The spec says Latin-1, which can't
+    /// carry CJK at all, so text outside Latin-1 goes as UTF-8 — what most modern viewers (RealVNC
+    /// included) decode — instead of every such character turning into "?".
+    static func plainBytes(_ s: String) -> [UInt8] {
+        s.unicodeScalars.allSatisfy({ $0.value < 256 })
+            ? s.unicodeScalars.map { UInt8($0.value) }
+            : Array(s.utf8)
+    }
+
+    /// Inverse of `plainBytes`: valid UTF-8 containing multi-byte sequences is UTF-8; anything
+    /// else is Latin-1 as the spec says (Latin-1 text with accents is almost never valid UTF-8).
+    static func plainText(_ b: [UInt8]) -> String {
+        if b.contains(where: { $0 >= 0x80 }), let u = String(bytes: b, encoding: .utf8) { return u }
+        return String(bytes: b, encoding: .isoLatin1) ?? ""
+    }
+
     /// We understand text only, and all actions except peek.
     static func capsPayload() -> [UInt8] {
         var w = ByteWriter()

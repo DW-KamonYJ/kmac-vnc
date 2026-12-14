@@ -25,6 +25,7 @@ enum AgentWire {
         case clip = 4         // UTF-8 text
         case nativeSize = 5   // u16 w, u16 h — the display mode changed
         case allowSleep = 6   // u8: 1 = let the Mac idle-sleep (user's menu setting)
+        case port = 7         // u16: the VNC port the user configured in Preferences
         // daemon → agent
         case activate = 10    // u16 targetW, u16 targetH — start capturing at this size
         case deactivate = 11

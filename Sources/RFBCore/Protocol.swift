@@ -288,7 +288,7 @@ public final class RFBSession {
         jpegLevel = encs.contains(RFBEncoding.tight) ? level : nil
         stateLock.unlock()
         if extClip || cu { wake.signal() }
-        RFBLog.info("[\(peer)] encodings: zrle=\(supportsZRLE) hextile=\(supportsHextile) copyrect=\(supportsCopyRect) cursor=\(supportsCursor) desktopSize=\(supportsDesktopSize) jpeg=\(jpegLevel.map(String.init) ?? "off")")
+        RFBLog.info("[\(peer)] encodings: zrle=\(supportsZRLE) hextile=\(supportsHextile) copyrect=\(supportsCopyRect) cursor=\(supportsCursor) desktopSize=\(supportsDesktopSize) extClipboard=\(extClip) jpeg=\(jpegLevel.map(String.init) ?? "off")")
         stateLock.lock(); let latest = latestCursor; stateLock.unlock()
         if supportsCursor, let c = latest { setCursor(c) }
         delegate?.rfbDidChangeEncodings(self)
@@ -345,7 +345,7 @@ public final class RFBSession {
         guard len >= 0 else { return try handleExtendedClipboard(length: -len) }
         guard len <= 1 << 20 else { throw SocketError(plain: "cut text too long") }
         let data = try conn.readExact(len)
-        if let s = String(bytes: data, encoding: .isoLatin1) { delegate?.rfb(self, clientCutText: s) }
+        delegate?.rfb(self, clientCutText: ExtendedClipboard.plainText(data))
     }
 
     private func handleExtendedClipboard(length: Int) throws {
@@ -529,7 +529,7 @@ public final class RFBSession {
     }
 
     private func sendServerCut(_ text: String) throws {
-        let bytes = Array(text.unicodeScalars.map { $0.value < 256 ? UInt8($0.value) : UInt8(0x3f) })
+        let bytes = ExtendedClipboard.plainBytes(text)
         var w = ByteWriter()
         w.u8(ServerMsg.serverCutText); w.pad(3); w.u32(UInt32(bytes.count)); w.append(bytes)
         try conn.write(w.bytes)

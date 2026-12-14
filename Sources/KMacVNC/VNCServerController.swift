@@ -265,7 +265,13 @@ final class VNCServerController: RFBServerDelegate {
         w.u8(preLogin ? AgentWire.Kind.loginWindow.rawValue : AgentWire.Kind.user.rawValue)
         w.u16(Int(b.width)); w.u16(Int(b.height))
         ch.send(.hello, w.bytes)
-        if !preLogin { ch.send(.allowSleep, [allowSleep ? 1 : 0]) }
+        if !preLogin {
+            ch.send(.allowSleep, [allowSleep ? 1 : 0])
+            // The daemon owns the listener; tell it the port Preferences asks for (sent on every
+            // connect, and Preferences' save reconnects us).
+            var p = WireWriter(); p.u16(config.port)
+            ch.send(.port, p.bytes)
+        }
         reportedNative = (Int(b.width), Int(b.height))
         installDisplayWatch()
         RFBLog.info("agent: connected to daemon as \(preLogin ? "login-window" : "user") agent")
